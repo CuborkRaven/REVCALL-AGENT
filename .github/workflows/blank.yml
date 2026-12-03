@@ -32,8 +32,14 @@ jobs:
       - name: Выдача прав на запуск gradlew
         run: chmod +x gradlew
 
+      - name: Генерация debug.keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Сборка Debug APK
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon --no-configuration-cache
 
       - name: Загрузка APK в артефакты
         uses: actions/upload-artifact@v5
