@@ -1,0 +1,6 @@
+{
+  "name": "RevCall Agent",
+  "description": "Мобильный агент для быстрой отправки аудиозаписей звонков с Android на сервер RevCall",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">RevCall Agent</string>
+    <string name="app_subtitle">Mobile Audio Uploader</string>
+    <string name="settings_title">Настройки подключения</string>
+    <string name="settings_server_url">URL сервера</string>
+    <string name="settings_company_name">Название компании</string>
+    <string name="settings_api_key">API Ключ</string>
+    <string name="folder_sync_title">Умная синхронизация папки</string>
+    <string name="folder_sync_subtitle">Поиск только новых записей (.m4a, .mp3, .amr, .aac, .wav, .ogg)</string>
+    <string name="folder_sync_pick_button">Выбрать папку звонков</string>
+    <string name="folder_sync_resync_button">Синхронизировать сейчас</string>
+    <string name="quick_upload_button">Выбрать аудиозапись звонка</string>
+    <string name="recorder_title">Встроенный диктофон</string>
+    <string name="recorder_hint">Запись по громкой связи с мгновенной отправкой</string>
+    <string name="log_title">Живой лог отправок</string>
+    <string name="log_empty">Пока нет отправленных записей. Выберите папку, файл или запишите звонок.</string>
+    <string name="reset_history_button">Сбросить историю отправленных файлов</string>
+    <string name="status_sent">Отправлено в RevCall ✅</string>
+    <string name="mic_permission_rationale">Для записи звонка по громкой связи требуется доступ к микрофону.</string>
+</resources>
