@@ -1,8 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="72dp"
-        android:height="72dp"
-        android:drawable="@drawable/img_app_icon_fg"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Monolithic black squircle (#111111, CornerRadius ~26%) centered inside 66dp safe zone -->
+    <path
+        android:fillColor="#111111"
+        android:pathData="M41.5,28 H66.5 A13.5,13.5 0 0 1 80,41.5 V66.5 A13.5,13.5 0 0 1 66.5,80 H41.5 A13.5,13.5 0 0 1 28,66.5 V41.5 A13.5,13.5 0 0 1 41.5,28 Z" />
+
+    <!-- Symmetrical 7-bar white soundwave (#FFFFFF) with rounded caps -->
+    <path
+        android:pathData="M40.8,51.4 V56.6"
+        android:strokeWidth="2.3"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M45.2,48.4 V59.6"
+        android:strokeWidth="2.3"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M49.6,44.9 V63.1"
+        android:strokeWidth="2.3"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M54.0,41.4 V66.6"
+        android:strokeWidth="2.3"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M58.4,44.9 V63.1"
+        android:strokeWidth="2.3"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M62.8,48.4 V59.6"
+        android:strokeWidth="2.3"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M67.2,51.4 V56.6"
+        android:strokeWidth="2.3"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+</vector>

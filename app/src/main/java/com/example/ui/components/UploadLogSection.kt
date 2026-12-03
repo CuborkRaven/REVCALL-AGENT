@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +60,10 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val QueuedAmberBackground = Color(0xFFF3E7D2)
+private val QueuedAmberBorder = Color(0xFFDFC9A6)
+private val QueuedAmberText = Color(0xFF6E4B1A)
 
 @Composable
 fun CallAuditFeedSection(
@@ -151,6 +156,12 @@ private fun CallAuditFeedRow(
             .format(Date(entry.callTimestampMillis))
     }
 
+    val callerSubtitle = remember(entry.contactName, entry.phone) {
+        listOf(entry.contactName.trim(), entry.phone.trim())
+            .filter { it.isNotEmpty() }
+            .joinToString(" • ")
+    }
+
     val rowAlpha = remember { Animatable(0f) }
     val rowOffset = remember { Animatable(18f) }
 
@@ -168,7 +179,7 @@ private fun CallAuditFeedRow(
                 translationY = rowOffset.value
             }
             .testTag("upload_log_item_${entry.id}"),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -188,6 +199,16 @@ private fun CallAuditFeedRow(
                 text = formattedTime,
                 style = MaterialTheme.typography.labelSmall,
                 color = GraphiteMuted
+            )
+        }
+
+        if (callerSubtitle.isNotEmpty()) {
+            Text(
+                text = callerSubtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = GraphiteMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -275,8 +296,14 @@ private fun CallAuditFeedRow(
                     }
                 }
 
-                CallUploadStatus.QUEUED, CallUploadStatus.UPLOADING -> {
-                    UploadingStatusBadge(isUploading = status == CallUploadStatus.UPLOADING)
+                CallUploadStatus.QUEUED -> {
+                    QueuedOfflineStatusBadge(
+                        label = entry.statusMessage.ifBlank { CallFilters.STATUS_QUEUED_OFFLINE }
+                    )
+                }
+
+                CallUploadStatus.UPLOADING -> {
+                    UploadingStatusBadge()
                 }
             }
         }
@@ -284,7 +311,46 @@ private fun CallAuditFeedRow(
 }
 
 @Composable
-private fun UploadingStatusBadge(isUploading: Boolean) {
+private fun QueuedOfflineStatusBadge(label: String) {
+    val infiniteTransition = rememberInfiniteTransition(label = "queued_pulse")
+    val dotAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "queued_dot_alpha"
+    )
+
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = QueuedAmberBackground,
+        border = BorderStroke(1.dp, QueuedAmberBorder)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .alpha(dotAlpha)
+                    .clip(CircleShape)
+                    .background(QueuedAmberText)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                color = QueuedAmberText
+            )
+        }
+    }
+}
+
+@Composable
+private fun UploadingStatusBadge() {
     val infiniteTransition = rememberInfiniteTransition(label = "uploading_pulse")
     val dotAlpha by infiniteTransition.animateFloat(
         initialValue = 0.25f,
@@ -314,7 +380,7 @@ private fun UploadingStatusBadge(isUploading: Boolean) {
                     .background(DeepBlack)
             )
             Text(
-                text = if (isUploading) "Отправляется..." else "В очереди...",
+                text = "Отправляется...",
                 style = MaterialTheme.typography.labelSmall,
                 color = GraphiteMuted
             )

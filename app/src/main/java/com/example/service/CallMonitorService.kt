@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.AudioFolderScanner
+import com.example.data.CallContextResolver
 import com.example.data.CallUploadRepository
 import com.example.data.RevCallPreferences
 import com.example.data.db.CallUploadEntity
@@ -30,8 +31,8 @@ import com.example.data.db.RevCallDatabase
 import com.example.model.AppSettings
 import com.example.model.CallFilters
 import com.example.model.CallUploadStatus
-import com.example.model.PhoneExtractor
 import com.example.model.ScannedAudioFile
+import com.example.worker.HeartbeatWorker
 import com.example.worker.UploadWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -76,7 +77,9 @@ class CallMonitorService : Service() {
         _isRunning.value = true
 
         serviceScope.launch {
+            preferences.ensureDeviceId()
             preferences.ensureMonitoringStartedTimestamp()
+            HeartbeatWorker.schedule(applicationContext)
             preferences.settingsFlow.collectLatest { settings ->
                 latestSettings = settings
                 restartWatcherForSettings(settings)
@@ -118,6 +121,7 @@ class CallMonitorService : Service() {
 
         // Periodic 15-second fallback scan + FileObserver recovery if folder was created after start
         periodicScanJob = serviceScope.launch {
+            runCatching { repository.cleanupExpiredLogs(settings.logRetentionDays) }
             while (isActive) {
                 if (settings.monitoredTreeUri.isNullOrBlank() && fileObservers.isEmpty()) {
                     startFileObservers(settings.monitoredFolderPath)
@@ -285,30 +289,62 @@ class CallMonitorService : Service() {
                 return
             }
 
-            // Local filter 1: personal contact exclusions (case-insensitive filename match)
-            if (CallFilters.matchesExcludedContact(newestFile.displayName, settings.excludedContacts)) {
+            val callContext = CallContextResolver.resolve(
+                context = applicationContext,
+                fileName = newestFile.displayName,
+                fileTimestampMillis = latestModified
+            )
+
+            // Local filter 1: personal contact exclusions (filename or resolved contact name)
+            if (CallFilters.matchesExcludedContact(newestFile.displayName, settings.excludedContacts) ||
+                (callContext.contactName.isNotBlank() &&
+                    CallFilters.matchesExcludedContact(callContext.contactName, settings.excludedContacts))
+            ) {
                 recordLocallyIgnoredCall(
                     audioFile = newestFile,
                     stableSize = stableSize,
                     lastModifiedMillis = latestModified,
+                    phone = callContext.phoneNumber,
+                    contactName = callContext.contactName,
                     reasonMessage = CallFilters.STATUS_PERSONAL_LOCAL
                 )
                 return
             }
 
-            // Local filter 2: empty/short calls (< 15 KB or < 6 seconds)
+            // Local filter 2: ignore starred (favorite) contacts if enabled in settings
+            if (settings.ignoreStarredContacts && callContext.isStarred) {
+                recordLocallyIgnoredCall(
+                    audioFile = newestFile,
+                    stableSize = stableSize,
+                    lastModifiedMillis = latestModified,
+                    phone = callContext.phoneNumber,
+                    contactName = callContext.contactName,
+                    reasonMessage = CallFilters.STATUS_PERSONAL_LOCAL
+                )
+                return
+            }
+
+            // Local filter 3: empty/short calls (< 15 KB or < 6 seconds)
             val durationMillis = AudioFolderScanner.extractDurationMillis(applicationContext, newestFile)
             if (CallFilters.isShortOrEmptyCall(stableSize, durationMillis)) {
                 recordLocallyIgnoredCall(
                     audioFile = newestFile,
                     stableSize = stableSize,
                     lastModifiedMillis = latestModified,
+                    phone = callContext.phoneNumber,
+                    contactName = callContext.contactName,
                     reasonMessage = CallFilters.STATUS_SHORT_CALL
                 )
                 return
             }
 
-            enqueueSingleCall(newestFile, stableSize, latestModified)
+            enqueueSingleCall(
+                audioFile = newestFile,
+                stableSize = stableSize,
+                lastModifiedMillis = latestModified,
+                phone = callContext.phoneNumber,
+                contactName = callContext.contactName
+            )
         }
     }
 
@@ -387,10 +423,13 @@ class CallMonitorService : Service() {
         if (repository.shouldSkipDuplicate(file.displayName, file.sizeBytes, file.lastModified)) {
             return
         }
+        val resolved = CallContextResolver.resolve(applicationContext, file.displayName, file.lastModified)
         recordLocallyIgnoredCall(
             audioFile = file,
             stableSize = file.sizeBytes,
             lastModifiedMillis = file.lastModified,
+            phone = resolved.phoneNumber,
+            contactName = resolved.contactName,
             reasonMessage = CallFilters.STATUS_SKIPPED_OLDER
         )
     }
@@ -399,6 +438,8 @@ class CallMonitorService : Service() {
         audioFile: ScannedAudioFile,
         stableSize: Long,
         lastModifiedMillis: Long,
+        phone: String,
+        contactName: String,
         reasonMessage: String
     ) {
         repository.markAsSent(
@@ -418,7 +459,8 @@ class CallMonitorService : Service() {
                 sourceUriOrPath = sourceString,
                 isContentUri = audioFile.isContentUri,
                 mimeType = audioFile.mimeType,
-                phone = PhoneExtractor.extract(audioFile.displayName),
+                phone = phone,
+                contactName = contactName,
                 callTimestampMillis = lastModifiedMillis,
                 status = CallUploadStatus.IGNORED,
                 statusMessage = reasonMessage
@@ -429,7 +471,9 @@ class CallMonitorService : Service() {
     private suspend fun enqueueSingleCall(
         audioFile: ScannedAudioFile,
         stableSize: Long,
-        lastModifiedMillis: Long
+        lastModifiedMillis: Long,
+        phone: String,
+        contactName: String
     ) {
         val sourceString = if (audioFile.isContentUri) {
             audioFile.uri.toString()
@@ -450,10 +494,11 @@ class CallMonitorService : Service() {
             sourceUriOrPath = sourceString,
             isContentUri = audioFile.isContentUri,
             mimeType = audioFile.mimeType,
-            phone = PhoneExtractor.extract(audioFile.displayName),
+            phone = phone,
+            contactName = contactName,
             callTimestampMillis = lastModifiedMillis,
             status = CallUploadStatus.QUEUED,
-            statusMessage = "В очереди на отправку..."
+            statusMessage = CallFilters.STATUS_QUEUED_OFFLINE
         )
 
         val uploadId = repository.enqueueRecord(entry)
@@ -562,6 +607,13 @@ class CallMonitorService : Service() {
         fun start(context: Context) {
             val intent = Intent(context, CallMonitorService::class.java)
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun startSafely(context: Context): Boolean {
+            return runCatching {
+                start(context)
+                true
+            }.getOrDefault(false)
         }
 
         fun stop(context: Context) {

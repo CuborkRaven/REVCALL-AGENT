@@ -13,6 +13,7 @@ data class CallUploadEntity(
     val isContentUri: Boolean,
     val mimeType: String,
     val phone: String,
+    val contactName: String = "",
     val callTimestampMillis: Long,
     val status: CallUploadStatus,
     val statusMessage: String,

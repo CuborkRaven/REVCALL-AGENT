@@ -60,6 +60,14 @@ class CallUploadRepository(private val dao: CallUploadDao) {
         )
     }
 
+    suspend fun getRecentDiagnosticLogs(): List<CallUploadEntity> = dao.getRecentDiagnosticLogs()
+
+    suspend fun cleanupExpiredLogs(retentionDays: Int): Int {
+        val safeDays = retentionDays.coerceIn(1, 365)
+        val cutoffMillis = System.currentTimeMillis() - safeDays * 24L * 60L * 60L * 1000L
+        return dao.deleteExpiredLogs(cutoffMillis)
+    }
+
     suspend fun clearAllHistory() {
         dao.clearSentFiles()
         dao.clearUploadLogs()

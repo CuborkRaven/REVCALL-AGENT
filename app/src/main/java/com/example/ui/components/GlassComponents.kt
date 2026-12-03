@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,15 +46,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,6 +67,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -191,9 +196,7 @@ private fun LiveAcousticEqualizer(
 @Composable
 fun MonitoringControlCard(
     isServiceRunning: Boolean,
-    permissions: PermissionSummary,
     onToggleMonitoring: () -> Unit,
-    onGrantPermissionsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "minimal_dot_pulse")
@@ -252,15 +255,27 @@ fun MonitoringControlCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "RevCall",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.8).sp
-                ),
-                color = DeepBlack
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                RevCallLogo(
+                    ringStrokeWidth = 1.5.dp,
+                    animateWave = isServiceRunning,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("header_logo")
+                )
+                Text(
+                    text = "RevCall",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.8).sp
+                    ),
+                    color = DeepBlack
+                )
+            }
 
             AnimatedVisibility(
                 visible = isServiceRunning,
@@ -379,65 +394,205 @@ fun MonitoringControlCard(
             }
         }
 
-        // Compact permission prompt shown ONLY when any required permission is missing
-        AnimatedVisibility(
-            visible = !permissions.allRecommendedGranted,
-            enter = expandVertically(tween(260)) + fadeIn(tween(260)),
-            exit = shrinkVertically(tween(220)) + fadeOut(tween(180))
+        Spacer(modifier = Modifier.height(2.dp))
+    }
+}
+
+private val GreenishBlackOk = Color(0xFF1A3A2A)
+private val SoftOkSurface = Color(0xFFF3F6F2)
+private val SoftOkBorder = Color(0xFFD3DFD1)
+private val MissingAmberBg = Color(0xFFFBF5EA)
+private val MissingAmberBorder = Color(0xFFDFC9A6)
+private val MissingAmberText = Color(0xFF6E4B1A)
+
+@Composable
+fun SystemStabilityChecklistCard(
+    permissions: PermissionSummary,
+    onFixAudioStorage: () -> Unit,
+    onFixContactsAndCallLog: () -> Unit,
+    onFixBatteryOptimization: () -> Unit,
+    onFixNotifications: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val allOk = permissions.allSystemProtectionsActive
+    val cardBorderColor by animateColorAsState(
+        targetValue = if (allOk) SandDivider else MissingAmberBorder,
+        animationSpec = tween(260),
+        label = "checklist_border"
+    )
+
+    MinimalWhiteCard(
+        modifier = modifier.testTag("system_stability_card"),
+        borderColor = cardBorderColor
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
-                Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Проверка системы",
+                style = MaterialTheme.typography.titleLarge,
+                color = DeepBlack
+            )
+
+            if (!allOk) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MissingAmberBg,
+                    border = BorderStroke(1.dp, MissingAmberBorder)
+                ) {
+                    Text(
+                        text = "Требует внимания",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = MissingAmberText,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        AnimatedContent(
+            targetState = allOk,
+            transitionSpec = {
+                fadeIn(tween(240)).togetherWith(fadeOut(tween(180)))
+            },
+            label = "system_checklist_state"
+        ) { ready ->
+            if (ready) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = BeigeBackground,
-                    border = BorderStroke(1.dp, SandDivider),
+                    color = SoftOkSurface,
+                    border = BorderStroke(1.dp, SoftOkBorder),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onGrantPermissionsClick)
-                        .testTag("check_permissions_button")
+                        .testTag("all_protections_active_row")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Security,
-                            contentDescription = null,
-                            tint = DeepBlack,
-                            modifier = Modifier.size(16.dp)
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = "Все защиты активны",
+                            tint = GreenishBlackOk,
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = buildMissingPermissionsLabel(permissions),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DeepBlack,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "Выдать",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = DeepBlack
+                            text = "Все системные защиты активны",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = GreenishBlackOk
                         )
                     }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SystemChecklistItemRow(
+                        title = "Доступ к аудио и памяти",
+                        subtitle = "Чтение новых записей разговоров",
+                        isActive = permissions.hasAudioOrStorageAccess,
+                        testTagName = "checklist_audio_storage",
+                        onClick = onFixAudioStorage
+                    )
+                    SystemChecklistItemRow(
+                        title = "Контакты и журнал звонков",
+                        subtitle = "Определение номера, имени и избранных",
+                        isActive = permissions.hasContactsAndCallLogAccess,
+                        testTagName = "checklist_contacts_calllog",
+                        onClick = onFixContactsAndCallLog
+                    )
+                    SystemChecklistItemRow(
+                        title = "Работа без ограничений батареи",
+                        subtitle = "Защита фона от остановки системой",
+                        isActive = permissions.isIgnoringBatteryOptimizations,
+                        testTagName = "checklist_battery",
+                        onClick = onFixBatteryOptimization
+                    )
+                    SystemChecklistItemRow(
+                        title = "Уведомления",
+                        subtitle = "Сигналы об упущенных клиентах в WhatsApp",
+                        isActive = permissions.hasNotificationPermission,
+                        testTagName = "checklist_notifications",
+                        onClick = onFixNotifications
+                    )
                 }
             }
         }
     }
 }
 
-private fun buildMissingPermissionsLabel(permissions: PermissionSummary): String {
-    val missing = buildList {
-        if (!permissions.hasAudioPermission && !permissions.hasAllFilesAccess) add("аудиофайлы")
-        if (!permissions.hasNotificationPermission) add("уведомления")
-        if (!permissions.isIgnoringBatteryOptimizations) add("батарея")
-    }
-    return if (missing.isEmpty()) {
-        "Проверить разрешения"
-    } else {
-        "Требуется доступ: ${missing.joinToString(", ")}"
+@Composable
+private fun SystemChecklistItemRow(
+    title: String,
+    subtitle: String,
+    isActive: Boolean,
+    testTagName: String,
+    onClick: () -> Unit
+) {
+    val bgColor = if (isActive) BeigeBackground.copy(alpha = 0.55f) else MissingAmberBg
+    val borderColor = if (isActive) SandDivider else MissingAmberBorder
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = !isActive, onClick = onClick)
+            .testTag(testTagName)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (isActive) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+                contentDescription = if (isActive) "Активно" else "Требуется настройка",
+                tint = if (isActive) GreenishBlackOk else MissingAmberText,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    color = DeepBlack
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GraphiteMuted
+                )
+            }
+            if (isActive) {
+                Text(
+                    text = "Активно",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = GreenishBlackOk
+                )
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = DeepBlack
+                ) {
+                    Text(
+                        text = "Включить",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        color = PureWhite,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -447,24 +602,45 @@ fun ConnectionSettingsCard(
     isSettingsUnlocked: Boolean,
     onRequestUnlock: () -> Unit,
     onLockSettings: () -> Unit,
-    onSaveConnection: (apiKey: String, companyName: String, excludedContacts: String) -> Unit,
+    onSaveConnection: (
+        apiKey: String,
+        companyName: String,
+        managerName: String,
+        excludedContacts: String,
+        ignoreStarredContacts: Boolean,
+        logRetentionDays: Int
+    ) -> Unit,
     onPickFolderClick: () -> Unit,
+    onCopyDiagnosticLogs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var apiKeyDraft by remember(settings.apiKey) { mutableStateOf(settings.apiKey) }
     var companyDraft by remember(settings.companyName) { mutableStateOf(settings.companyName) }
+    var managerDraft by remember(settings.managerName) { mutableStateOf(settings.managerName) }
     var excludedDraft by remember(settings.excludedContacts) { mutableStateOf(settings.excludedContacts) }
+    var ignoreStarredDraft by remember(settings.ignoreStarredContacts) {
+        mutableStateOf(settings.ignoreStarredContacts)
+    }
+    var retentionDaysDraft by remember(settings.logRetentionDays) {
+        mutableStateOf(settings.logRetentionDays)
+    }
     var showApiKey by remember { mutableStateOf(false) }
 
     LaunchedEffect(
         settings.apiKey,
         settings.companyName,
+        settings.managerName,
         settings.excludedContacts,
+        settings.ignoreStarredContacts,
+        settings.logRetentionDays,
         isSettingsUnlocked
     ) {
         apiKeyDraft = settings.apiKey
         companyDraft = settings.companyName
+        managerDraft = settings.managerName
         excludedDraft = settings.excludedContacts
+        ignoreStarredDraft = settings.ignoreStarredContacts
+        retentionDaysDraft = settings.logRetentionDays
         if (!isSettingsUnlocked) {
             showApiKey = false
         }
@@ -496,12 +672,21 @@ fun ConnectionSettingsCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "Настройки подключения",
-                style = MaterialTheme.typography.titleLarge,
-                color = DeepBlack,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Настройки подключения",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = DeepBlack
+                )
+                if (settings.deviceId.isNotBlank()) {
+                    Text(
+                        text = "ID устройства: ${settings.deviceId}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GraphiteMuted,
+                        modifier = Modifier.testTag("device_id_label")
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.width(8.dp))
 
@@ -577,7 +762,10 @@ fun ConnectionSettingsCard(
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+            LockedFieldWrapper(
+                isUnlocked = isSettingsUnlocked,
+                onRequestUnlock = onRequestUnlock
+            ) {
                 MinimalTextField(
                     value = companyDraft,
                     onValueChange = { if (isSettingsUnlocked) companyDraft = it },
@@ -587,20 +775,40 @@ fun ConnectionSettingsCard(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.testTag("company_name_input")
                 )
-                if (!isSettingsUnlocked) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onRequestUnlock
-                            )
-                    )
-                }
             }
 
-            Box(modifier = Modifier.fillMaxWidth()) {
+            LockedFieldWrapper(
+                isUnlocked = isSettingsUnlocked,
+                onRequestUnlock = onRequestUnlock
+            ) {
+                MinimalTextField(
+                    value = managerDraft,
+                    onValueChange = { if (isSettingsUnlocked) managerDraft = it },
+                    label = "Имя менеджера / Филиал",
+                    placeholder = "Например: Алексей • Центр",
+                    enabled = isSettingsUnlocked,
+                    readOnly = !isSettingsUnlocked,
+                    trailingIcon = if (!isSettingsUnlocked) {
+                        {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = "Заблокировано",
+                                tint = GraphiteMuted,
+                                modifier = Modifier
+                                    .padding(end = 12.dp)
+                                    .size(16.dp)
+                            )
+                        }
+                    } else null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    modifier = Modifier.testTag("manager_name_input")
+                )
+            }
+
+            LockedFieldWrapper(
+                isUnlocked = isSettingsUnlocked,
+                onRequestUnlock = onRequestUnlock
+            ) {
                 MinimalTextField(
                     value = displayedApiKey,
                     onValueChange = { if (isSettingsUnlocked) apiKeyDraft = it },
@@ -636,20 +844,12 @@ fun ConnectionSettingsCard(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     modifier = Modifier.testTag("api_key_input")
                 )
-                if (!isSettingsUnlocked) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onRequestUnlock
-                            )
-                    )
-                }
             }
 
-            Box(modifier = Modifier.fillMaxWidth()) {
+            LockedFieldWrapper(
+                isUnlocked = isSettingsUnlocked,
+                onRequestUnlock = onRequestUnlock
+            ) {
                 MinimalTextField(
                     value = excludedDraft,
                     onValueChange = { if (isSettingsUnlocked) excludedDraft = it },
@@ -672,16 +872,140 @@ fun ConnectionSettingsCard(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     modifier = Modifier.testTag("excluded_contacts_input")
                 )
-                if (!isSettingsUnlocked) {
-                    Box(
+            }
+
+            // Switch: Ignore starred contacts
+            LockedFieldWrapper(
+                isUnlocked = isSettingsUnlocked,
+                onRequestUnlock = onRequestUnlock
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = folderBgColor,
+                    border = BorderStroke(1.dp, SandDivider),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            if (isSettingsUnlocked) {
+                                ignoreStarredDraft = !ignoreStarredDraft
+                            } else {
+                                onRequestUnlock()
+                            }
+                        }
+                        .testTag("ignore_starred_switch_row")
+                ) {
+                    Row(
                         modifier = Modifier
-                            .matchParentSize()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onRequestUnlock
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Игнорировать избранные контакты",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isSettingsUnlocked) DeepBlack else GraphiteMuted
                             )
-                    )
+                            Text(
+                                text = "Звонки контактам со звёздочкой остаются личными",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GraphiteMuted
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = ignoreStarredDraft,
+                            onCheckedChange = { checked ->
+                                if (isSettingsUnlocked) {
+                                    ignoreStarredDraft = checked
+                                } else {
+                                    onRequestUnlock()
+                                }
+                            },
+                            enabled = isSettingsUnlocked,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = PureWhite,
+                                checkedTrackColor = DeepBlack,
+                                uncheckedThumbColor = GraphiteMuted,
+                                uncheckedTrackColor = BeigeBackground,
+                                uncheckedBorderColor = SandDivider,
+                                disabledCheckedThumbColor = PureWhite,
+                                disabledCheckedTrackColor = GraphiteMuted,
+                                disabledUncheckedThumbColor = GraphiteMuted,
+                                disabledUncheckedTrackColor = BeigeBackground
+                            ),
+                            modifier = Modifier.testTag("ignore_starred_switch")
+                        )
+                    }
+                }
+            }
+
+            // Retention setting for local Room logs
+            LockedFieldWrapper(
+                isUnlocked = isSettingsUnlocked,
+                onRequestUnlock = onRequestUnlock
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = folderBgColor,
+                    border = BorderStroke(1.dp, SandDivider),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Автоочистка локальных логов",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = GraphiteMuted
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(7, 14, 30).forEach { days ->
+                                val selected = retentionDaysDraft == days
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = when {
+                                        selected && isSettingsUnlocked -> DeepBlack
+                                        selected -> GraphiteMuted
+                                        else -> PureWhite
+                                    },
+                                    border = if (selected) null else BorderStroke(1.dp, SandDivider),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 40.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            if (isSettingsUnlocked) {
+                                                retentionDaysDraft = days
+                                            } else {
+                                                onRequestUnlock()
+                                            }
+                                        }
+                                        .testTag("retention_${days}_days")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "$days дн.",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) PureWhite else GraphiteMuted
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -693,6 +1017,7 @@ fun ConnectionSettingsCard(
                     border = BorderStroke(1.dp, SandDivider),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             if (isSettingsUnlocked) {
@@ -740,24 +1065,83 @@ fun ConnectionSettingsCard(
                 enter = expandVertically(tween(260)) + fadeIn(tween(240)),
                 exit = shrinkVertically(tween(200)) + fadeOut(tween(180))
             ) {
-                Button(
-                    onClick = { onSaveConnection(apiKeyDraft, companyDraft, excludedDraft) },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = DeepBlack,
-                        contentColor = PureWhite
-                    ),
-                    contentPadding = PaddingValues(vertical = 14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("save_settings_button")
-                ) {
-                    Text(
-                        text = "Сохранить",
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = onCopyDiagnosticLogs,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, SandDivider),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = BeigeBackground.copy(alpha = 0.5f),
+                            contentColor = DeepBlack
+                        ),
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("copy_diagnostic_logs_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Скопировать диагностический лог",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            onSaveConnection(
+                                apiKeyDraft,
+                                companyDraft,
+                                managerDraft,
+                                excludedDraft,
+                                ignoreStarredDraft,
+                                retentionDaysDraft
+                            )
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = DeepBlack,
+                            contentColor = PureWhite
+                        ),
+                        contentPadding = PaddingValues(vertical = 14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("save_settings_button")
+                    ) {
+                        Text(
+                            text = "Сохранить",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LockedFieldWrapper(
+    isUnlocked: Boolean,
+    onRequestUnlock: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        content()
+        if (!isUnlocked) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onRequestUnlock
+                    )
+            )
         }
     }
 }

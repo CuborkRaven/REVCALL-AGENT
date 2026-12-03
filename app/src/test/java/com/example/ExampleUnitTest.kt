@@ -3,7 +3,11 @@ package com.example
 import com.example.data.AudioFolderScanner
 import com.example.model.AppSettings
 import com.example.model.CallFilters
+import com.example.model.DeviceIdGenerator
+import com.example.model.PermissionSummary
 import com.example.model.PhoneExtractor
+import com.example.model.RevCallEndpoints
+import com.example.model.WhatsAppUriBuilder
 import com.example.service.CallMonitorService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,5 +87,56 @@ class ExampleUnitTest {
         assertTrue(CallFilters.isShortOrEmptyCall(sizeBytes = 25_000L, durationMillis = 5_900L))
         assertFalse(CallFilters.isShortOrEmptyCall(sizeBytes = 15L * 1024L, durationMillis = 6_000L))
         assertFalse(CallFilters.isShortOrEmptyCall(sizeBytes = 40_000L, durationMillis = null))
+    }
+
+    @Test
+    fun buildsNormalizedWhatsAppUrls() {
+        assertEquals("79165550123", WhatsAppUriBuilder.normalizePhoneDigits("8 (916) 555-01-23"))
+        assertEquals("79991234567", WhatsAppUriBuilder.normalizePhoneDigits("+7 999 123-45-67"))
+        assertEquals("79031112233", WhatsAppUriBuilder.normalizePhoneDigits("9031112233"))
+        assertEquals("", WhatsAppUriBuilder.normalizePhoneDigits("no digits"))
+
+        val url = WhatsAppUriBuilder.buildWaMeUrl("8 (916) 555-01-23", "Добрый день!")
+        assertTrue(url.startsWith("https://wa.me/79165550123?text="))
+        assertFalse(url.contains("+"))
+    }
+
+    @Test
+    fun validatesSystemProtectionSummaryChecklist() {
+        val allGood = PermissionSummary(
+            hasAudioPermission = true,
+            hasAllFilesAccess = false,
+            hasContactsPermission = true,
+            hasCallLogPermission = true,
+            hasNotificationPermission = true,
+            isIgnoringBatteryOptimizations = true
+        )
+        assertTrue(allGood.allSystemProtectionsActive)
+
+        val missingCallLog = allGood.copy(hasCallLogPermission = false)
+        assertFalse(missingCallLog.allSystemProtectionsActive)
+
+        val missingBattery = allGood.copy(isIgnoringBatteryOptimizations = false)
+        assertFalse(missingBattery.allSystemProtectionsActive)
+    }
+
+    @Test
+    fun generatesReadableDeviceIdAndResolvesTelemetryEndpoints() {
+        assertEquals(
+            "Samsung-S26U-A4F912",
+            DeviceIdGenerator.generate(manufacturer = "samsung", model = "Samsung S26U", randomSuffix = "a4f912")
+        )
+        val generated = DeviceIdGenerator.generate(manufacturer = "Google", model = "Pixel 9 Pro")
+        assertTrue(generated.startsWith("Google-Pixel-9-Pro-"))
+        assertTrue(generated.substringAfterLast("-").length == 6)
+
+        assertEquals(
+            "https://revcall.vercel.app/api/agent-status",
+            RevCallEndpoints.resolveAgentStatusUrl(AppSettings.DEFAULT_SERVER_URL)
+        )
+        assertEquals(
+            "https://revcall.vercel.app/api/agent-heartbeat",
+            RevCallEndpoints.resolveAgentHeartbeatUrl(AppSettings.DEFAULT_SERVER_URL)
+        )
     }
 }

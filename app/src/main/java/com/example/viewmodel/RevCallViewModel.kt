@@ -2,6 +2,8 @@ package com.example.viewmodel
 
 import android.Manifest
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -19,6 +21,8 @@ import com.example.data.db.RevCallDatabase
 import com.example.model.AppSettings
 import com.example.model.PermissionSummary
 import com.example.service.CallMonitorService
+import com.example.worker.AgentStatusWorker
+import com.example.worker.HeartbeatWorker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +30,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class BannerMessage(
     val text: String,
@@ -67,6 +74,20 @@ class RevCallViewModel(application: Application) : AndroidViewModel(application)
 
     @Volatile
     private var isExternalPickerOpen: Boolean = false
+
+    init {
+        viewModelScope.launch {
+            preferences.ensureDeviceId()
+            val currentSettings = preferences.settingsFlow.first()
+            repository.cleanupExpiredLogs(currentSettings.logRetentionDays)
+            if (currentSettings.isMonitoringEnabled) {
+                if (!CallMonitorService.isRunning.value) {
+                    CallMonitorService.startSafely(appContext)
+                }
+                HeartbeatWorker.schedule(appContext)
+            }
+        }
+    }
 
     private val uiOverlayFlow = combine(
         permissionSummary,
@@ -154,6 +175,12 @@ class RevCallViewModel(application: Application) : AndroidViewModel(application)
                     )
                     viewModelScope.launch {
                         preferences.setMonitoringEnabled(false)
+                        HeartbeatWorker.cancel(appContext)
+                        // Report password-authorized stop BEFORE stopping the foreground service
+                        AgentStatusWorker.reportNowOrEnqueue(
+                            context = appContext,
+                            event = AgentStatusWorker.EVENT_STOPPED_BY_PASSWORD
+                        )
                         CallMonitorService.stop(appContext)
                         showBanner("Мониторинг остановлен")
                     }
@@ -190,6 +217,7 @@ class RevCallViewModel(application: Application) : AndroidViewModel(application)
         }
 
         viewModelScope.launch {
+            preferences.ensureDeviceId()
             val perms = readPermissions()
             permissionSummary.value = perms
             val currentSettings = preferences.settingsFlow.first()
@@ -198,8 +226,12 @@ class RevCallViewModel(application: Application) : AndroidViewModel(application)
                 startedAtMillis = System.currentTimeMillis()
             )
             CallMonitorService.start(appContext)
-            if (!perms.hasAudioPermission &&
-                !perms.hasAllFilesAccess &&
+            HeartbeatWorker.schedule(appContext)
+            AgentStatusWorker.reportNowOrEnqueue(
+                context = appContext,
+                event = AgentStatusWorker.EVENT_STARTED
+            )
+            if (!perms.hasAudioOrStorageAccess &&
                 currentSettings.monitoredTreeUri.isNullOrBlank()
             ) {
                 showBanner(
@@ -215,7 +247,10 @@ class RevCallViewModel(application: Application) : AndroidViewModel(application)
     fun saveConnectionSettings(
         apiKey: String,
         companyName: String,
-        excludedContacts: String
+        managerName: String,
+        excludedContacts: String,
+        ignoreStarredContacts: Boolean,
+        logRetentionDays: Int
     ) {
         if (!adminLockState.value.isSettingsUnlocked) {
             requestUnlockDialog()
@@ -225,10 +260,68 @@ class RevCallViewModel(application: Application) : AndroidViewModel(application)
             preferences.saveConnectionConfig(
                 apiKey = apiKey,
                 companyName = companyName,
-                excludedContacts = excludedContacts
+                managerName = managerName,
+                excludedContacts = excludedContacts,
+                ignoreStarredContacts = ignoreStarredContacts,
+                logRetentionDays = logRetentionDays
             )
+            repository.cleanupExpiredLogs(logRetentionDays)
             adminLockState.value = AdminLockState(isSettingsUnlocked = false)
             showBanner("Настройки сохранены")
+        }
+    }
+
+    fun copyDiagnosticLogsToClipboard() {
+        if (!adminLockState.value.isSettingsUnlocked) {
+            requestUnlockDialog()
+            return
+        }
+        viewModelScope.launch {
+            val settings = preferences.settingsFlow.first()
+            val perms = readPermissions()
+            val logs = repository.getRecentDiagnosticLogs()
+            val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+
+            val report = buildString {
+                appendLine("=== RevCall Agent Diagnostic Log ===")
+                appendLine("Generated: ${formatter.format(Date())}")
+                appendLine("Device ID: ${settings.deviceId.ifBlank { "-" }}")
+                appendLine("Company: ${settings.companyName.ifBlank { "-" }}")
+                appendLine("Manager/Branch: ${settings.managerName.ifBlank { "-" }}")
+                appendLine("Folder: ${settings.monitoredFolderDisplay}")
+                appendLine("Monitoring active: ${CallMonitorService.isRunning.value}")
+                appendLine("Ignore starred contacts: ${settings.ignoreStarredContacts}")
+                appendLine("Log retention days: ${settings.logRetentionDays}")
+                appendLine(
+                    "Protections: audio=${perms.hasAudioOrStorageAccess}, " +
+                        "contacts=${perms.hasContactsPermission}, callLog=${perms.hasCallLogPermission}, " +
+                        "battery=${perms.isIgnoringBatteryOptimizations}, notifications=${perms.hasNotificationPermission}"
+                )
+                appendLine("--- Last ${logs.size} records (API key omitted) ---")
+                if (logs.isEmpty()) {
+                    appendLine("(no records)")
+                } else {
+                    logs.forEachIndexed { idx, entry ->
+                        val ts = formatter.format(Date(entry.callTimestampMillis))
+                        val phonePart = entry.phone.ifBlank { "-" }
+                        val contactPart = entry.contactName.ifBlank { "-" }
+                        val httpPart = entry.httpCode?.toString() ?: "-"
+                        appendLine(
+                            "${idx + 1}. [$ts] ${entry.status.name} | file=${entry.fileName} | " +
+                                "size=${entry.fileSize} | phone=$phonePart | contact=$contactPart | " +
+                                "attempts=${entry.attemptCount} | http=$httpPart | msg=${entry.statusMessage}"
+                        )
+                    }
+                }
+            }
+
+            val clipboard = appContext.getSystemService(ClipboardManager::class.java)
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("RevCall Diagnostic Log", report))
+                showBanner("Диагностический лог скопирован (${logs.size} зап.)")
+            } else {
+                showBanner("Не удалось получить доступ к буферу обмена", isError = true)
+            }
         }
     }
 
@@ -281,6 +374,16 @@ class RevCallViewModel(application: Application) : AndroidViewModel(application)
             audioPermissionGranted
         }
 
+        val contactsGranted = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.READ_CONTACTS
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val callLogGranted = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.READ_CALL_LOG
+        ) == PackageManager.PERMISSION_GRANTED
+
         val notificationsGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 appContext,
@@ -296,6 +399,8 @@ class RevCallViewModel(application: Application) : AndroidViewModel(application)
         return PermissionSummary(
             hasAudioPermission = audioPermissionGranted,
             hasAllFilesAccess = allFilesGranted,
+            hasContactsPermission = contactsGranted,
+            hasCallLogPermission = callLogGranted,
             hasNotificationPermission = notificationsGranted,
             isIgnoringBatteryOptimizations = ignoringBattery
         )

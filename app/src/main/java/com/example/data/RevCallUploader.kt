@@ -2,16 +2,17 @@ package com.example.data
 
 import android.content.Context
 import android.net.Uri
+import com.example.model.RevCallEndpoints
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
-import okio.BufferedSink
-import okio.source
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -20,10 +21,23 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 sealed class UploadResult {
-    data class Success(val responseCode: Int, val message: String) : UploadResult()
+    data class Success(
+        val responseCode: Int,
+        val message: String,
+        val isLostRevenue: Boolean = false,
+        val summary: String = "",
+        val followUpMessage: String = ""
+    ) : UploadResult()
+
     data class Ignored(val responseCode: Int, val reason: String) : UploadResult()
     data class RetryableError(val responseCode: Int?, val errorMessage: String) : UploadResult()
     data class FatalError(val responseCode: Int?, val errorMessage: String) : UploadResult()
+}
+
+sealed class AgentTelemetryResult {
+    data class Sent(val responseCode: Int) : AgentTelemetryResult()
+    data class RetryableFailure(val responseCode: Int?, val errorMessage: String) : AgentTelemetryResult()
+    data class FatalFailure(val responseCode: Int?, val errorMessage: String) : AgentTelemetryResult()
 }
 
 class RevCallUploader(private val context: Context) {
@@ -34,11 +48,20 @@ class RevCallUploader(private val context: Context) {
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
 
+    private val telemetryClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .writeTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .build()
+
     suspend fun uploadFromSource(
         serverUrl: String,
         apiKey: String,
+        deviceId: String,
         companyName: String,
+        managerName: String = "",
         phone: String,
+        contactName: String = "",
         sourceUriOrPath: String,
         isContentUri: Boolean,
         fileName: String,
@@ -102,8 +125,11 @@ class RevCallUploader(private val context: Context) {
             executeMultipartRequest(
                 serverUrl = trimmedUrl,
                 apiKey = trimmedKey,
+                deviceId = deviceId.trim(),
                 companyName = companyName.trim(),
+                managerName = managerName.trim(),
                 phone = phone.trim(),
+                contactName = contactName.trim(),
                 fileName = fileName,
                 fileRequestBody = fileToUpload.asRequestBody(mediaType)
             )
@@ -112,11 +138,92 @@ class RevCallUploader(private val context: Context) {
         }
     }
 
+    suspend fun sendAgentStatus(
+        uploadServerUrl: String,
+        apiKey: String,
+        deviceId: String,
+        companyName: String,
+        managerName: String,
+        event: String
+    ): AgentTelemetryResult = withContext(Dispatchers.IO) {
+        val statusUrl = RevCallEndpoints.resolveAgentStatusUrl(uploadServerUrl)
+        val payload = JSONObject().apply {
+            put("device_id", deviceId.trim())
+            put("company_name", companyName.trim())
+            put("manager_name", managerName.trim())
+            put("event", event.trim())
+        }
+        executeTelemetryJsonPost(
+            targetUrl = statusUrl,
+            apiKey = apiKey.trim(),
+            payload = payload
+        )
+    }
+
+    suspend fun sendAgentHeartbeat(
+        uploadServerUrl: String,
+        apiKey: String,
+        deviceId: String,
+        companyName: String,
+        managerName: String
+    ): AgentTelemetryResult = withContext(Dispatchers.IO) {
+        val heartbeatUrl = RevCallEndpoints.resolveAgentHeartbeatUrl(uploadServerUrl)
+        val payload = JSONObject().apply {
+            put("device_id", deviceId.trim())
+            put("company_name", companyName.trim())
+            put("manager_name", managerName.trim())
+        }
+        executeTelemetryJsonPost(
+            targetUrl = heartbeatUrl,
+            apiKey = apiKey.trim(),
+            payload = payload
+        )
+    }
+
+    private fun executeTelemetryJsonPost(
+        targetUrl: String,
+        apiKey: String,
+        payload: JSONObject
+    ): AgentTelemetryResult {
+        return try {
+            val requestBody = payload.toString()
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+
+            val requestBuilder = Request.Builder()
+                .url(targetUrl)
+                .post(requestBody)
+
+            if (apiKey.isNotEmpty()) {
+                requestBuilder
+                    .addHeader("x-api-key", apiKey)
+                    .addHeader("Authorization", "Bearer $apiKey")
+            }
+
+            telemetryClient.newCall(requestBuilder.build()).execute().use { response ->
+                val code = response.code
+                if (response.isSuccessful) {
+                    AgentTelemetryResult.Sent(code)
+                } else if (code == 408 || code == 429 || code in 500..599) {
+                    AgentTelemetryResult.RetryableFailure(code, "HTTP $code")
+                } else {
+                    AgentTelemetryResult.FatalFailure(code, "HTTP $code")
+                }
+            }
+        } catch (e: IOException) {
+            AgentTelemetryResult.RetryableFailure(null, e.localizedMessage ?: "Network error")
+        } catch (e: Exception) {
+            AgentTelemetryResult.FatalFailure(null, e.localizedMessage ?: "Request failed")
+        }
+    }
+
     private fun executeMultipartRequest(
         serverUrl: String,
         apiKey: String,
+        deviceId: String,
         companyName: String,
+        managerName: String,
         phone: String,
+        contactName: String,
         fileName: String,
         fileRequestBody: RequestBody
     ): UploadResult {
@@ -126,11 +233,21 @@ class RevCallUploader(private val context: Context) {
                 .addFormDataPart("file", fileName, fileRequestBody)
                 .addFormDataPart("api_key", apiKey)
 
+            if (deviceId.isNotBlank()) {
+                multipartBuilder.addFormDataPart("device_id", deviceId)
+            }
             if (companyName.isNotBlank()) {
                 multipartBuilder.addFormDataPart("company_name", companyName)
             }
+            if (managerName.isNotBlank()) {
+                multipartBuilder.addFormDataPart("manager_name", managerName)
+            }
             if (phone.isNotBlank()) {
                 multipartBuilder.addFormDataPart("phone", phone)
+                multipartBuilder.addFormDataPart("phone_number", phone)
+            }
+            if (contactName.isNotBlank()) {
+                multipartBuilder.addFormDataPart("contact_name", contactName)
             }
 
             val request = Request.Builder()
@@ -192,9 +309,15 @@ class RevCallUploader(private val context: Context) {
                         reason = reason.take(120)
                     )
                 }
+                val isLostRevenue = parsedJson?.optBoolean("is_lost_revenue", false) ?: false
+                val summary = parsedJson?.optString("summary").orEmpty().trim()
+                val followUpMessage = parsedJson?.optString("follow_up_message").orEmpty().trim()
                 return UploadResult.Success(
                     responseCode = statusCode,
-                    message = "Рабочий • Оценен ИИ"
+                    message = "Рабочий • Оценен ИИ",
+                    isLostRevenue = isLostRevenue,
+                    summary = summary,
+                    followUpMessage = followUpMessage
                 )
             }
 

@@ -19,7 +19,7 @@ class CallUploadConverters {
 
 @Database(
     entities = [CallUploadEntity::class, SentFileEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(CallUploadConverters::class)

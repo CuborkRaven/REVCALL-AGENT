@@ -13,6 +13,9 @@ interface CallUploadDao {
     @Query("SELECT * FROM call_uploads ORDER BY callTimestampMillis DESC, id DESC LIMIT 15")
     fun observeLatestLogs(): Flow<List<CallUploadEntity>>
 
+    @Query("SELECT * FROM call_uploads ORDER BY callTimestampMillis DESC, id DESC LIMIT 30")
+    suspend fun getRecentDiagnosticLogs(): List<CallUploadEntity>
+
     @Query("SELECT COUNT(*) FROM sent_files")
     fun observeSentFilesCount(): Flow<Int>
 
@@ -66,6 +69,21 @@ interface CallUploadDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertSentFile(sentFile: SentFileEntity)
+
+    @Query(
+        """
+        DELETE FROM call_uploads
+        WHERE callTimestampMillis < :cutoffMillis
+          AND status NOT IN (:protectedStatuses)
+        """
+    )
+    suspend fun deleteExpiredLogs(
+        cutoffMillis: Long,
+        protectedStatuses: List<CallUploadStatus> = listOf(
+            CallUploadStatus.QUEUED,
+            CallUploadStatus.UPLOADING
+        )
+    ): Int
 
     @Query("DELETE FROM call_uploads")
     suspend fun clearUploadLogs()

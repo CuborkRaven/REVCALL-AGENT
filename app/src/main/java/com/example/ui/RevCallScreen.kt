@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +49,7 @@ import com.example.ui.components.ConnectionSettingsCard
 import com.example.ui.components.MonitoringControlCard
 import com.example.ui.components.RevCallEntrySplash
 import com.example.ui.components.StatusBanner
+import com.example.ui.components.SystemStabilityChecklistCard
 import com.example.ui.theme.BeigeBackground
 import com.example.viewmodel.AdminDialogPurpose
 import com.example.viewmodel.RevCallViewModel
@@ -95,10 +95,19 @@ fun RevCallScreen(
         viewModel.refreshPermissions()
     }
 
-    val runtimePermissionsLauncher = rememberLauncherForActivityResult(
+    fun openAppDetailsSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        )
+        runCatching { settingsResultLauncher.launch(intent) }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) {
+    ) { results ->
         viewModel.refreshPermissions()
+        val anyGranted = results.values.any { it }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
             val manageIntent = Intent(
                 Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
@@ -110,30 +119,77 @@ fun RevCallScreen(
                         settingsResultLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
                     }
                 }
-        } else {
-            val powerManager = context.getSystemService(PowerManager::class.java)
-            val isIgnoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true
-            if (!isIgnoringBattery) {
-                val batteryIntent = Intent(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:${context.packageName}")
-                )
-                runCatching { settingsResultLauncher.launch(batteryIntent) }
-            }
+        } else if (!anyGranted) {
+            openAppDetailsSettings()
         }
     }
 
-    fun requestAllMonitoringPermissions() {
-        val toRequest = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.READ_MEDIA_AUDIO)
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                add(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
-        }.toTypedArray()
+    val contactsCallLogLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        viewModel.refreshPermissions()
+        val allGranted = results.values.all { it }
+        if (!allGranted) {
+            openAppDetailsSettings()
+        }
+    }
 
-        runtimePermissionsLauncher.launch(toRequest)
+    val notificationsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.refreshPermissions()
+        if (!granted) {
+            val notifIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+            runCatching { settingsResultLauncher.launch(notifIntent) }
+                .onFailure { openAppDetailsSettings() }
+        }
+    }
+
+    fun requestAudioStorageFix() {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        audioPermissionLauncher.launch(arrayOf(permission))
+    }
+
+    fun requestContactsAndCallLogFix() {
+        contactsCallLogLauncher.launch(
+            arrayOf(
+                Manifest.permission.READ_CONTACTS,
+                Manifest.permission.READ_CALL_LOG
+            )
+        )
+    }
+
+    fun requestBatteryOptimizationFix() {
+        val batteryIntent = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:${context.packageName}")
+        )
+        runCatching { settingsResultLauncher.launch(batteryIntent) }
+            .onFailure {
+                runCatching {
+                    settingsResultLauncher.launch(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }.onFailure {
+                    openAppDetailsSettings()
+                }
+            }
+    }
+
+    fun requestNotificationsFix() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            val notifIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+            runCatching { settingsResultLauncher.launch(notifIntent) }
+                .onFailure { openAppDetailsSettings() }
+        }
     }
 
     if (uiState.adminLockState.isUnlockDialogVisible) {
@@ -193,9 +249,19 @@ fun RevCallScreen(
                             AnimatedStaggeredEntry(index = 0) {
                                 MonitoringControlCard(
                                     isServiceRunning = uiState.isServiceRunning,
+                                    onToggleMonitoring = viewModel::toggleMonitoring
+                                )
+                            }
+                        }
+
+                        item(key = "system_stability_checklist") {
+                            AnimatedStaggeredEntry(index = 1) {
+                                SystemStabilityChecklistCard(
                                     permissions = uiState.permissions,
-                                    onToggleMonitoring = viewModel::toggleMonitoring,
-                                    onGrantPermissionsClick = { requestAllMonitoringPermissions() }
+                                    onFixAudioStorage = ::requestAudioStorageFix,
+                                    onFixContactsAndCallLog = ::requestContactsAndCallLogFix,
+                                    onFixBatteryOptimization = ::requestBatteryOptimizationFix,
+                                    onFixNotifications = ::requestNotificationsFix
                                 )
                             }
                         }
@@ -208,7 +274,7 @@ fun RevCallScreen(
                         }
 
                         item(key = "connection_settings") {
-                            AnimatedStaggeredEntry(index = 1) {
+                            AnimatedStaggeredEntry(index = 2) {
                                 ConnectionSettingsCard(
                                     settings = uiState.settings,
                                     isSettingsUnlocked = uiState.adminLockState.isSettingsUnlocked,
@@ -218,13 +284,14 @@ fun RevCallScreen(
                                     onPickFolderClick = {
                                         viewModel.setExternalPickerOpen(true)
                                         folderPickerLauncher.launch(null)
-                                    }
+                                    },
+                                    onCopyDiagnosticLogs = viewModel::copyDiagnosticLogsToClipboard
                                 )
                             }
                         }
 
                         item(key = "call_audit_feed") {
-                            AnimatedStaggeredEntry(index = 2) {
+                            AnimatedStaggeredEntry(index = 3) {
                                 CallAuditFeedSection(
                                     logs = uiState.uploadLogs
                                 )

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Monochrome silhouette with 7 soundwave bar cutouts using evenOdd fillType -->
+    <path
+        android:fillColor="#111111"
+        android:fillType="evenOdd"
+        android:pathData="M41.5,28 H66.5 A13.5,13.5 0 0 1 80,41.5 V66.5 A13.5,13.5 0 0 1 66.5,80 H41.5 A13.5,13.5 0 0 1 28,66.5 V41.5 A13.5,13.5 0 0 1 41.5,28 Z M39.65,51.4 A1.15,1.15 0 0 1 41.95,51.4 V56.6 A1.15,1.15 0 0 1 39.65,56.6 Z M44.05,48.4 A1.15,1.15 0 0 1 46.35,48.4 V59.6 A1.15,1.15 0 0 1 44.05,59.6 Z M48.45,44.9 A1.15,1.15 0 0 1 50.75,44.9 V63.1 A1.15,1.15 0 0 1 48.45,63.1 Z M52.85,41.4 A1.15,1.15 0 0 1 55.15,41.4 V66.6 A1.15,1.15 0 0 1 52.85,66.6 Z M57.25,44.9 A1.15,1.15 0 0 1 59.55,44.9 V63.1 A1.15,1.15 0 0 1 57.25,63.1 Z M61.65,48.4 A1.15,1.15 0 0 1 63.95,48.4 V59.6 A1.15,1.15 0 0 1 61.65,59.6 Z M66.05,51.4 A1.15,1.15 0 0 1 68.35,51.4 V56.6 A1.15,1.15 0 0 1 66.05,56.6 Z" />
+</vector>
