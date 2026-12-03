@@ -32,14 +32,25 @@ android {
     }
     create("debugConfig") {
       val customKeystore = file("${rootDir}/debug.keystore")
-      if (customKeystore.exists()) {
-        storeFile = customKeystore
-        storePassword = "android"
-        keyAlias = "androiddebugkey"
-        keyPassword = "android"
-      } else {
-        initWith(signingConfigs.getByName("debug"))
+      val targetKeystore = if (customKeystore.exists()) customKeystore else file("${layout.buildDirectory.get().asFile}/debug.keystore")
+      if (!targetKeystore.exists()) {
+        targetKeystore.parentFile.mkdirs()
+        ProcessBuilder(
+          "keytool", "-genkeypair", "-v",
+          "-keystore", targetKeystore.absolutePath,
+          "-storepass", "android",
+          "-alias", "androiddebugkey",
+          "-keypass", "android",
+          "-keyalg", "RSA",
+          "-keysize", "2048",
+          "-validity", "10000",
+          "-dname", "CN=Android Debug,O=Android,C=US"
+        ).inheritIO().start().waitFor()
       }
+      storeFile = targetKeystore
+      storePassword = "android"
+      keyAlias = "androiddebugkey"
+      keyPassword = "android"
     }
   }
 
