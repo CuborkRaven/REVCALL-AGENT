@@ -19,14 +19,28 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Настройка Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Кэширование Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
       - name: Выдача прав на запуск gradlew
         run: chmod +x gradlew
 
       - name: Сборка Debug APK
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug --no-daemon
 
       - name: Загрузка APK в артефакты
         uses: actions/upload-artifact@v4
         with:
-          name: app-debug
+          name: RevCall-Agent-Debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
